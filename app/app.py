@@ -243,9 +243,104 @@ if predict_clicked:
             unsafe_allow_html=True,
         )
 
+# ------------------------------------------------------------------
+# Data & results — the information behind the model (real project data)
+# ------------------------------------------------------------------
+st.write("")
+st.markdown("## 📚 The data behind the model")
+tab_data, tab_models, tab_protocol = st.tabs(
+    ["📊 Dataset", "🏆 Model results", "🧪 Protocol & limits"]
+)
+
+with tab_data:
+    d1, d2, d3, d4 = st.columns(4)
+    d1.metric("Games (cleaned)", "19,629")
+    d2.metric("Training games", "15,703")
+    d3.metric("Test games", "3,926")
+    d4.metric("Input features", "5")
+    st.markdown(
+        "<p class='hint' style='color:#9AA3B8'>Source: <b>Chess Game Dataset (Lichess)</b> — "
+        "<code>games.csv</code>, by datasnaek on Kaggle. Target: <code>winner</code>.</p>",
+        unsafe_allow_html=True,
+    )
+    st.markdown("#### How the games end")
+    for name, pct, color in [
+        ("♔ White wins", 49.9, "#E8ECF7"),
+        ("♚ Black wins", 45.4, "#58C4DD"),
+        ("🤝 Draw", 4.7, "#5CD0B3"),
+    ]:
+        st.markdown(
+            f"""
+            <div class="prow">
+              <div class="plab"><span>{name}</span><span><b>{pct:.1f}%</b></span></div>
+              <div class="track"><div class="fill" style="width:{pct}%;background:{color}"></div></div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    st.markdown(
+        "#### The only 5 inputs — all known **before** the first move\n"
+        "`white_rating` · `black_rating` · `rating_difference` (= white − black) · "
+        "`rated` · `increment_code`\n\n"
+        "Everything that happens *during* the game (`moves`, `turns`, `victory_status`, "
+        "`opening_*`…) was **excluded on purpose** — using it would be data leakage."
+    )
+
+with tab_models:
+    st.markdown("#### Test-set results — three metrics, three different winners ★")
+    leaderboard = pd.DataFrame({
+        "Model": [
+            "Logistic Regression",
+            "Logistic Regression (Balanced)",
+            "KNN  ← this app",
+            "Decision Tree",
+        ],
+        "Accuracy": ["63.55% ★", "51.86%", "61.26%", "61.13%"],
+        "Balanced Accuracy": ["44.24%", "45.28% ★", "45.03%", "44.06%"],
+        "F1-macro": ["43.17%", "42.32%", "45.92% ★", "44.11%"],
+        "Best hyperparameters (CV F1-macro)": [
+            "C = 0.01, lbfgs (41.90%)",
+            "C = 0.1, class_weight = balanced (42.67%)",
+            "k = 15, distance, euclidean (43.37%)",
+            "entropy, depth 15 (42.99%)",
+        ],
+    })
+    st.dataframe(leaderboard, hide_index=True, use_container_width=True)
+    st.markdown(
+        "No model wins everywhere — the gaps are modest. **KNN is used in this app** "
+        "because it leads on F1-macro, the metric that treats all three classes equally."
+    )
+    st.markdown("#### 🎯 The draw problem")
+    dr1, dr2, dr3 = st.columns(3)
+    dr1.metric("Draws in the data", "4.7%")
+    dr2.metric("Draws found — standard LR", "0 / 184")
+    dr3.metric("Draws found — balanced LR", "55 / 184")
+    st.markdown(
+        "The standard logistic regression **never predicts a draw at all**. Class weighting "
+        "fixes part of that (55/184, ≈ 29.9% recall) but fires **867 draw predictions** in "
+        "total — many false alarms — and overall accuracy falls from 63.55% to 51.86%."
+    )
+
+with tab_protocol:
+    st.markdown(
+        """
+        #### Evaluation protocol
+        - **Split** — 80/20 stratified, `random_state = 42` (15,703 train / 3,926 test)
+        - **Validation** — StratifiedKFold, 5 folds
+        - **Tuning** — GridSearchCV, optimising **F1-macro**
+        - **Preprocessing** — one leakage-safe pipeline: `StandardScaler` (ratings) +
+          `OneHotEncoder(handle_unknown="ignore")` (rated, increment_code)
+
+        #### Known limits
+        - Draws stay hard to catch: only 4.7% of the data, and pre-game features carry little signal about them
+        - `rating_difference` is derived from the two ratings — it may overweight rating,
+          especially for a distance-based model like KNN (an ablation test is planned)
+        - One dataset, one platform (Lichess) — no guarantee on other player pools
+        """
+    )
+
 st.markdown(
     "<div class='footer'>Local demonstration app — KNN pipeline trained on Lichess games · "
     "Chess Winner Prediction, a Machine Learning project</div>",
     unsafe_allow_html=True,
 )
-
