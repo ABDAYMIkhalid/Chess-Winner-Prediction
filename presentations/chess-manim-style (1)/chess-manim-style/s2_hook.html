@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>S2 · Hook — Chess Winner Prediction · style 3b1b</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#000;overflow:hidden;font-family:system-ui,sans-serif}
+#viewport{position:absolute;inset:0 0 64px 0}
+#stage{position:absolute;width:1920px;height:1080px;background:#000;overflow:hidden;transform-origin:top left}
+svg{position:absolute;inset:0;width:1920px;height:1080px}
+#cap{position:absolute;left:0;right:0;bottom:40px;text-align:center;font:italic 26px system-ui,sans-serif;color:#8a90a3}
+#capTag{font:normal 20px ui-monospace,monospace;color:#555b6e;margin-right:12px}
+#bar{position:absolute;left:0;right:0;bottom:0;height:64px;background:#0d0f14;border-top:1px solid #1b1f29;display:flex;align-items:center;gap:14px;padding:0 18px;color:#c9cfdf;font:500 14px system-ui,sans-serif}
+#bar button,#bar a.nav{background:#1a1e28;color:#e8ecf7;border:1px solid #2a3040;border-radius:8px;padding:8px 14px;font:600 14px system-ui,sans-serif;cursor:pointer;text-decoration:none}
+#bar button.on{border-color:#58C4DD;color:#58C4DD}
+#bar a.nav:hover{border-color:#F0AC5F;color:#F0AC5F}
+#scrub{flex:1;accent-color:#58C4DD}
+#time{font-family:ui-monospace,monospace;width:150px;text-align:right}
+/* === animated background — user touch === */
+#stage svg{position:absolute;z-index:1}
+#cap{z-index:2}
+.bgfx{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;
+ background:
+  radial-gradient(circle at 18% 22%, rgba(88,196,221,.14), transparent 32%),
+  radial-gradient(circle at 84% 78%, rgba(240,172,95,.13), transparent 34%),
+  radial-gradient(circle at 70% 15%, rgba(92,208,179,.09), transparent 28%);
+ animation:bgGlow 18s ease-in-out infinite alternate}
+.bgfx::before{content:"";position:absolute;inset:-260px;
+ background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);
+ background-size:120px 120px;transform:rotate(-8deg);opacity:.5;
+ animation:bgGrid 30s linear infinite}
+.bgfx::after{content:"♞ ♜ ♝ ♛ ♚ ♟ ♔ ♖";position:absolute;left:-12%;right:-12%;top:6%;
+ font-family:Georgia,'Times New Roman',serif;font-size:190px;letter-spacing:110px;white-space:nowrap;
+ color:rgba(255,255,255,.035);animation:bgPieces 38s linear infinite}
+@keyframes bgGlow{from{filter:brightness(.85);transform:scale(1)}to{filter:brightness(1.18);transform:scale(1.045)}}
+@keyframes bgGrid{from{background-position:0 0,0 0}to{background-position:240px 120px,240px 120px}}
+@keyframes bgPieces{from{transform:translate(0,0)}to{transform:translate(190px,30px)}}
+@media (prefers-reduced-motion: reduce){.bgfx,.bgfx::before,.bgfx::after{animation:none}}
+</style>
+</head>
+<body>
+<div id="viewport"><div id="stage"><div class="bgfx" aria-hidden="true"></div>
+<svg id="svg" viewBox="0 0 1920 1080">
+<defs><filter id="glow" x="-200%" y="-200%" width="500%" height="500%"><feGaussianBlur stdDeviation="7"/></filter></defs>
+<g id="root"></g>
+</svg>
+<div id="cap"><span id="capTag"></span><span id="capText"></span></div>
+</div></div>
+<div id="bar">
+<a class="nav" href="s1b_sommaire.html">← Plan</a>
+<button id="play">❚❚ Pause</button><button id="restart">↺ Restart</button>
+<input id="scrub" type="range" min="0" step="0.001" value="0">
+<span id="time"></span>
+<button id="capBtn" class="on">Narration</button><button id="slowBtn">0.5×</button>
+<a class="nav" href="s3_problem_and_dataset.html">S3 →</a>
+</div>
+<script>
+
+const C = { red:"#FC6255", white:"#FFFFFF", grey:"#9A9A9A", blue:"#58C4DD", teal:"#5CD0B3", gold:"#F0AC5F", dim:"#3A3A3A" };
+const SERIF = "'CMU Serif','Computer Modern Serif','Latin Modern Roman',Georgia,serif";
+const MONO = "ui-monospace,'SF Mono',Consolas,monospace";
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+const P=(t,a,b)=>clamp((t-a)/(b-a));
+const smooth=x=>x*x*(3-2*x);
+const eOut=x=>1-Math.pow(1-x,3);
+const NS="http://www.w3.org/2000/svg";
+const root=document.getElementById("root");
+const el=(tag,attrs={},parent=root)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);parent.appendChild(e);return e};
+const ctx=document.createElement("canvas").getContext("2d");
+const width=(s,size,font=SERIF)=>{ctx.font=`${size}px ${font}`;return ctx.measureText(s).width};
+function makeText(str,{cx,y,size,color,parent,anchor="middle",font=SERIF,italic=false}){
+  const g=el("g",{},parent), w=width(str,size,font);
+  let x0 = anchor==="middle" ? cx-w/2 : cx;
+  const chars=[];
+  for(let i=0;i<str.length;i++){
+    if(str[i]===" ")continue;
+    const x=x0+width(str.slice(0,i),size,font);
+    const e=el("text",{x,y,"font-size":size,"font-family":font,fill:color,stroke:color,
+      "stroke-width":Math.max(1,size/60),"stroke-dasharray":"0 1","paint-order":"stroke"},g);
+    if(italic)e.setAttribute("font-style","italic");
+    e.textContent=str[i]; chars.push({e,i});
+  }
+  return {g,chars,w,str,size,color};
+}
+function write(txt,t,a,b){
+  const n=txt.chars.length, lag=(b-a)*0.55/Math.max(1,n-1), d=(b-a)-lag*(n-1);
+  txt.chars.forEach((c,k)=>{
+    const p=P(t,a+k*lag,a+k*lag+d), L=420*txt.size/100;
+    c.e.setAttribute("stroke-dasharray",`${L} ${L}`);
+    c.e.setAttribute("stroke-dashoffset",L*(1-smooth(clamp(p/0.75))));
+    c.e.setAttribute("fill-opacity",smooth(P(p,0.5,1)));
+    c.e.setAttribute("stroke-opacity",p>0?1-0.6*P(p,0.85,1):0);
+  });
+}
+function fadeIn(node,t,a,dur=0.7,dy=24){
+  const p=smooth(P(t,a,a+dur));
+  node.setAttribute("opacity",p);
+  node.setAttribute("transform",`translate(0 ${dy*(1-p)})`);
+}
+function fade(node,t,a,dur=0.7){ node.setAttribute("opacity",smooth(P(t,a,a+dur))); }
+function count(node,t,a,dur,to,dec=0,suffix=""){
+  const p=eOut(P(t,a,a+dur)), v=to*p;
+  node.textContent=(dec?v.toFixed(dec).replace(".",","):Math.round(v).toLocaleString("fr-FR"))+suffix;
+}
+function grow(rect,t,a,dur,w){ rect.setAttribute("width",w*eOut(P(t,a,a+dur))); }
+function draw(path,t,a,dur){ const p=eOut(P(t,a,a+dur)); path.setAttribute("stroke-dashoffset",1-p); }
+function txt(parent,{x,y,str,size,color,anchor="middle",font=SERIF,italic=false,weight}){
+  const e=el("text",{x,y,"text-anchor":anchor,"font-size":size,"font-family":font,fill:color},parent);
+  if(italic)e.setAttribute("font-style","italic");
+  if(weight)e.setAttribute("font-weight",weight);
+  e.textContent=str; return e;
+}
+function box(parent,{x,y,w,h,stroke,fill="none",r=14,width=2}){
+  return el("rect",{x,y,width:w,height:h,rx:r,fill,stroke,"stroke-width":width},parent);
+}
+
+const DUR = 26.0;
+const BEATS = [
+  {k:"B1", a:0.45, b:7,  line:"Peut-on anticiper le résultat d'une partie d'échecs, avant même que le premier coup soit joué ?"},
+  {k:"B2", a:7,    b:13, line:"Les classements donnent un signal : ici, 1850 Elo contre 1620 — un écart de 230 points."},
+  {k:"B3", a:13,   b:20, line:"Notre question de recherche : dans quelle mesure les informations pré-partie permettent-elles de prédire le résultat ?"},
+  {k:"B4", a:20,   b:26, line:"Précision importante : nous prédisons l'issue de la partie — pas le prochain coup."},
+];
+const q1=makeText("Peut-on anticiper le résultat d'une partie d'échecs",{cx:960,y:205,size:64,color:C.white,parent:el("g")});
+const q2=makeText("avant même que le premier coup soit joué ?",{cx:960,y:295,size:64,color:C.gold,parent:el("g")});
+const gVS=el("g");
+const eloW=txt(gVS,{x:560,y:520,str:"0",size:96,color:C.white});
+const eloB=txt(gVS,{x:1360,y:520,str:"0",size:96,color:C.blue});
+const labW=txt(gVS,{x:560,y:572,str:"♔  BLANCS · Elo",size:29,color:C.grey});
+const labB=txt(gVS,{x:1360,y:572,str:"♚  NOIRS · Elo",size:29,color:C.grey});
+const vsT=txt(gVS,{x:960,y:520,str:"VS",size:54,color:C.gold});
+const diffT=txt(gVS,{x:960,y:668,str:"",size:42,color:C.teal});
+const gBox=el("g");
+const boxR=box(gBox,{x:250,y:725,w:1420,h:180,stroke:C.gold}); boxR.setAttribute("pathLength","1"); boxR.setAttribute("stroke-dasharray","1"); boxR.setAttribute("stroke-dashoffset","1");
+const boxTag=txt(gBox,{x:960,y:782,str:"Q U E S T I O N   D E   R E C H E R C H E",size:24,color:C.gold,font:MONO});
+const boxL1=txt(gBox,{x:960,y:840,str:"« Dans quelle mesure les caractéristiques disponibles avant une partie",size:38,color:C.white});
+const boxL2=txt(gBox,{x:960,y:888,str:"permettent-elles de prédire son résultat ? »",size:38,color:C.white});
+const gNote=el("g");
+const note1=txt(gNote,{x:945,y:992,str:"On prédit l'issue de la partie",size:33,color:C.white,anchor:"end"});
+const note2=txt(gNote,{x:975,y:992,str:"— pas le prochain coup.",size:33,color:C.red,anchor:"start"});
+function render(t){
+  write(q1,t,0.6,5.2); write(q2,t,4.4,8.0);
+  fadeIn(gVS,t,8.2,0.7,20);
+  count(eloW,t,8.6,1.8,1850); count(eloB,t,8.9,1.8,1620);
+  diffT.textContent = P(t,10.6,12.2)>0 ? "rating_difference = +"+Math.round(230*eOut(P(t,10.6,12.2))) : "";
+  draw(boxR,t,13.2,1.4);
+  fadeIn(boxTag,t,14.2,0.6,10); fadeIn(boxL1,t,14.7,0.7,14); fadeIn(boxL2,t,15.4,0.7,14);
+  fadeIn(gNote,t,20.6,0.8,16);
+}
+
+/* ====================== player (barre identique aux scènes de Bilal) ====================== */
+const capTag=document.getElementById("capTag"), capText=document.getElementById("capText");
+function caption(t){
+  const beat=BEATS.find(b=>t>=b.a&&t<b.b);
+  if(beat && capOn){ capTag.textContent=beat.k; capText.textContent=beat.line; }
+  else { capTag.textContent=""; capText.textContent=""; }
+}
+const stage=document.getElementById("stage"), viewport=document.getElementById("viewport");
+function fit(){ const s=Math.min(viewport.clientWidth/1920,viewport.clientHeight/1080);
+  stage.style.transform=`scale(${s})`; stage.style.left=((viewport.clientWidth-1920*s)/2)+"px"; stage.style.top=((viewport.clientHeight-1080*s)/2)+"px"; }
+addEventListener("resize",fit); fit();
+let t=0, playing=true, speed=1, capOn=true, last=performance.now();
+const scrub=document.getElementById("scrub"), timeEl=document.getElementById("time"), playBtn=document.getElementById("play");
+scrub.max=DUR;
+function frame(now){
+  const dt=(now-last)/1000; last=now;
+  if(playing){ t+=dt*speed; if(t>=DUR){t=DUR;playing=false;playBtn.textContent="▶ Play";} }
+  render(t); caption(t);
+  scrub.value=t; timeEl.textContent=`${t.toFixed(1)}s / ${DUR.toFixed(1)}s`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+playBtn.onclick=()=>{ if(t>=DUR)t=0; playing=!playing; playBtn.textContent=playing?"❚❚ Pause":"▶ Play"; };
+document.getElementById("restart").onclick=()=>{ t=0; playing=true; playBtn.textContent="❚❚ Pause"; };
+scrub.oninput=()=>{ t=+scrub.value; };
+const capBtn=document.getElementById("capBtn");
+capBtn.onclick=()=>{ capOn=!capOn; capBtn.classList.toggle("on",capOn); document.getElementById("cap").style.display=capOn?"block":"none"; };
+const slowBtn=document.getElementById("slowBtn");
+slowBtn.onclick=()=>{ speed=speed===1?0.5:1; slowBtn.classList.toggle("on",speed===0.5); slowBtn.textContent=speed===0.5?"1×":"0.5×"; };
+addEventListener("keydown",e=>{ if(e.key===" "){e.preventDefault();playBtn.onclick();} if(e.key.toLowerCase()==="r")document.getElementById("restart").onclick(); });
+</script>
+</body>
+</html>
